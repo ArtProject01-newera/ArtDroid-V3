@@ -1220,7 +1220,7 @@ public class SettingsPagesRenderer {
     private void renderStorageBarCard(LinearLayout c) {
         try {
             StatFs stat = new StatFs(Environment.getDataDirectory().getPath());
-            long total = stat.getTotalBlocksLong() * stat.getBlockSizeLong();
+            long total = stat.getBlockCountLong() * stat.getBlockSizeLong();
             long avail = stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
             long used = Math.max(0, total - avail);
             int pct = total > 0 ? (int) Math.min(100, (used * 100L) / total) : 0;
