@@ -58,6 +58,15 @@ android {
     testOptions {
         unitTests {
             returnDefaultValues = true
+            all {
+                testLogging {
+                    events "failed", "standardError"
+                    exceptionFormat "full"
+                    showExceptions true
+                    showCauses true
+                    showStackTraces true
+                }
+            }
         }
     }
 
