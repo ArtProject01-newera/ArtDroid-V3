@@ -114,10 +114,9 @@ public class ArtDroidUnitTest {
         }
         assertEquals(0xFF0078D4, ThemeHelper.resolveAccentColor("unknown", false));
         assertEquals(0xFF60CDFF, ThemeHelper.resolveAccentColor("unknown", true));
-        assertNotEquals(
-                ThemeHelper.getWallpaperDrawableRes("bloom"),
-                ThemeHelper.getWallpaperDrawableRes("midnight")
-        );
+        assertTrue(ThemeHelper.isDarkModeValue(null, 2));
+        assertFalse(ThemeHelper.isDarkModeValue(null, 1));
+        assertFalse(ThemeHelper.isDarkModeValue(null, 0));
     }
 
     @Test

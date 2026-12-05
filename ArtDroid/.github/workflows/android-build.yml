@@ -33,10 +33,25 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --console=plain 2>&1 | tee /tmp/gradle-test.log || {
+            echo "=== UNIT TEST / BUILD FAILURE SUMMARY ==="
+            grep -n -C 8 -E "What went wrong|Caused by|error:|FAILED|AssertionError|Exception" /tmp/gradle-test.log | tail -n 60 || true
+            if [ -d app/build/test-results/testDebugUnitTest ]; then
+              grep -rnE "failure|error" app/build/test-results/testDebugUnitTest/ || true
+            fi
+            exit 1
+          }
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --console=plain 2>&1 | tee /tmp/gradle-build.log || {
+            echo "=== BUILD FAILURE SUMMARY ==="
+            grep -n -C 8 -E "What went wrong|Caused by|error:|FAILED" /tmp/gradle-build.log | tail -n 60 || true
+            exit 1
+          }
 
       - name: Prepare Release Keystore (if configured)
         env:
