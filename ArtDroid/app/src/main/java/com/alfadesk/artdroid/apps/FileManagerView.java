@@ -51,6 +51,10 @@ import java.util.concurrent.Executors;
 public class FileManagerView {
 
     public static View create(Context context, BuiltInAppFactory.AppHostBridge bridge) {
+        return createForFolder(context, bridge, null);
+    }
+
+    public static View createForFolder(Context context, BuiltInAppFactory.AppHostBridge bridge, String folderOverride) {
         View root = LayoutInflater.from(context).inflate(R.layout.view_file_manager, null, false);
         FileManager fm = new FileManager(context);
         ConfigManager config = new ConfigManager(context);
@@ -64,7 +68,9 @@ public class FileManagerView {
         ImageButton btnToggleView = root.findViewById(R.id.btnFmToggleView);
         RecyclerView rv = root.findViewById(R.id.rvFmFiles);
 
-        String defFolder = config.getFmDefaultFolder();
+        String defFolder = (folderOverride != null && !folderOverride.isEmpty())
+                ? folderOverride
+                : config.getFmDefaultFolder();
         File initialDir = "root".equals(defFolder) ? fm.getRootDirectory() : fm.getCategoryDirectory(defFolder);
         if (initialDir == null || !initialDir.exists()) initialDir = fm.getRootDirectory();
         final File[] currentDir = new File[]{initialDir};
@@ -156,7 +162,8 @@ public class FileManagerView {
             menu.getMenu().add(0, 2, 1, "Copy");
             menu.getMenu().add(0, 3, 2, "Move");
             menu.getMenu().add(0, 4, 3, "Rename");
-            menu.getMenu().add(0, 5, 4, "Delete");
+            menu.getMenu().add(0, 5, 4, context.getString(R.string.move_to_recycle_bin));
+            menu.getMenu().add(0, 6, 5, "Delete Permanently");
             menu.setOnMenuItemClickListener(mi -> {
                 switch (mi.getItemId()) {
                     case 1:
@@ -191,6 +198,13 @@ public class FileManagerView {
                                 .show();
                         break;
                     case 5:
+                        boolean trashed = com.alfadesk.artdroid.utils.RecycleBinManager.moveFileToTrash(context, node.localFile);
+                        Toast.makeText(context,
+                                trashed ? ("Moved " + node.name + " to Recycle Bin") : ("Unable to move " + node.name),
+                                Toast.LENGTH_SHORT).show();
+                        refreshHolder[0].run();
+                        break;
+                    case 6:
                         new AlertDialog.Builder(context)
                                 .setTitle("Delete " + node.name + "?")
                                 .setPositiveButton("Delete", (d, w) -> {

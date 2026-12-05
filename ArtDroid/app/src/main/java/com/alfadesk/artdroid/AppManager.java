@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -44,6 +45,24 @@ public class AppManager {
         void onAppsLoaded(List<AppEntry> apps);
     }
 
+    private static final String[] CHROME_PACKAGES = {
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary"
+    };
+    private static final String[] GOOGLE_SEARCH_PACKAGES = {
+            "com.google.android.googlequicksearchbox"
+    };
+    private static final String[] CAMERA_PACKAGES = {
+            "com.android.camera", "com.android.camera2", "com.google.android.GoogleCamera",
+            "com.sec.android.app.camera", "com.oplus.camera", "com.oneplus.camera",
+            "com.miui.camera", "com.huawei.camera", "com.sonyericsson.android.camera",
+            "com.motorola.camera3", "com.asus.camera"
+    };
+    private static final String[] GALLERY_PACKAGES = {
+            "com.google.android.apps.photos", "com.miui.gallery", "com.sec.android.gallery3d",
+            "com.android.gallery3d", "com.coloros.gallery3d", "com.oplus.gallery",
+            "com.vivo.gallery", "com.simplemobiletools.gallery.pro", "org.fossify.gallery"
+    };
+
     private final Context context;
     private final ConfigManager config;
     private final IconCache iconCache;
@@ -58,34 +77,157 @@ public class AppManager {
         this.iconCache = IconCache.getInstance(this.context);
     }
 
-    public List<AppEntry> getBuiltinApps() {
+    /**
+     * Builds the pure 22-app HyperDroid-style default catalog without needing Context,
+     * replacing the old ArtDroid default apps list completely.
+     */
+    public static List<AppEntry> buildHyperDroidDefaultCatalog() {
         List<AppEntry> list = new ArrayList<>();
-        list.add(AppEntry.builtin("File Manager", "file_manager"));
+        // System Apps
+        list.add(AppEntry.builtin("This PC", "this_pc"));
+        list.add(AppEntry.builtin("File Explorer", "file_explorer"));
+        list.add(AppEntry.builtin("Settings", "settings"));
+        list.add(AppEntry.builtin("Control Panel", "control_panel"));
+        list.add(AppEntry.builtin("Recycle Bin", "recycle_bin"));
+        list.add(AppEntry.builtin("App Installer", "app_installer"));
+        // Internet Apps
+        list.add(AppEntry.externalPreset("Google Chrome", "chrome"));
         list.add(AppEntry.builtin("Browser", "browser"));
+        list.add(AppEntry.externalPreset("Google Search", "google_search"));
+        // Multimedia Apps
+        list.add(AppEntry.builtin("Photos", "photos"));
+        list.add(AppEntry.builtin("Music", "music"));
+        list.add(AppEntry.builtin("Video Player", "video"));
+        list.add(AppEntry.externalPreset("Camera", "camera"));
+        // Productivity Apps
         list.add(AppEntry.builtin("Calculator", "calculator"));
-        list.add(AppEntry.builtin("Notes", "notes"));
         list.add(AppEntry.builtin("Calendar", "calendar"));
         list.add(AppEntry.builtin("Clock", "clock"));
-        list.add(AppEntry.builtin("Photos", "photos"));
-        list.add(AppEntry.builtin("Music Player", "music"));
-        list.add(AppEntry.builtin("Video Player", "video"));
-        list.add(AppEntry.builtin("PDF Viewer", "pdf"));
-        list.add(AppEntry.builtin("Text Editor", "text_editor"));
-        list.add(AppEntry.builtin("Web Apps", "webapp_manager"));
-        list.add(AppEntry.builtin("System Info", "system_info"));
-        list.add(AppEntry.builtin("Settings", "settings"));
+        list.add(AppEntry.builtin("Notes", "notes"));
+        list.add(AppEntry.builtin("File Manager", "file_manager"));
+        // System Utilities
+        list.add(AppEntry.builtin("Task Manager", "task_manager"));
+        list.add(AppEntry.builtin("System Information", "system_info"));
+        list.add(AppEntry.builtin("Downloads", "downloads"));
+        list.add(AppEntry.externalPreset("Gallery", "gallery"));
+        return list;
+    }
+
+    public List<AppEntry> getBuiltinApps() {
+        List<AppEntry> list = buildHyperDroidDefaultCatalog();
+        PackageManager pm = context.getPackageManager();
         for (AppEntry e : list) {
             e.originalLabel = e.label;
+            if (e.isExternalPreset) {
+                resolveExternalPreset(e, pm);
+            }
             String custom = config.getCustomAppLabel(e.getUniqueKey());
             if (!custom.isEmpty()) e.label = custom;
+            e.launchCount = config.getLaunchCount(e.getUniqueKey());
+            if (e.isExternalPreset && e.packageName != null && !e.packageName.isEmpty()) {
+                e.notificationCount = ArtNotificationListenerService.getBadgeCount(e.packageName);
+            }
         }
         return list;
     }
 
+    public void ensurePresetResolved(AppEntry entry) {
+        if (entry != null && entry.isExternalPreset && (entry.packageName == null || entry.packageName.isEmpty())) {
+            resolveExternalPreset(entry, context.getPackageManager());
+        }
+    }
+
+    private void resolveExternalPreset(AppEntry preset, PackageManager pm) {
+        if (preset == null || !preset.isExternalPreset || pm == null) return;
+        String key = preset.presetKey;
+        if ("chrome".equals(key)) {
+            resolveFromCandidatePackages(preset, pm, CHROME_PACKAGES);
+        } else if ("google_search".equals(key)) {
+            resolveFromCandidatePackages(preset, pm, GOOGLE_SEARCH_PACKAGES);
+            if (preset.packageName.isEmpty()) {
+                Intent webSearch = new Intent(Intent.ACTION_WEB_SEARCH);
+                resolveFromIntent(preset, pm, webSearch);
+            }
+        } else if ("camera".equals(key)) {
+            Intent camIntent = new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+            resolveFromIntent(preset, pm, camIntent);
+            if (preset.packageName.isEmpty()) {
+                resolveFromIntent(preset, pm, new Intent(MediaStore.ACTION_IMAGE_CAPTURE));
+            }
+            if (preset.packageName.isEmpty()) {
+                resolveFromCandidatePackages(preset, pm, CAMERA_PACKAGES);
+            }
+        } else if ("gallery".equals(key)) {
+            Intent galIntent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY);
+            resolveFromIntent(preset, pm, galIntent);
+            if (preset.packageName.isEmpty()) {
+                resolveFromCandidatePackages(preset, pm, GALLERY_PACKAGES);
+            }
+        }
+    }
+
+    private void resolveFromCandidatePackages(AppEntry target, PackageManager pm, String[] packages) {
+        for (String pkg : packages) {
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null && launch.getComponent() != null) {
+                    target.packageName = launch.getComponent().getPackageName();
+                    target.activityName = launch.getComponent().getClassName();
+                    target.applicationInfo = pm.getApplicationInfo(target.packageName, 0);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void resolveFromIntent(AppEntry target, PackageManager pm, Intent intent) {
+        try {
+            ResolveInfo preferred = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+            if (preferred != null && preferred.activityInfo != null
+                    && !context.getPackageName().equals(preferred.activityInfo.packageName)
+                    && !"android".equals(preferred.activityInfo.packageName)) {
+                String pkg = preferred.activityInfo.packageName;
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null && launch.getComponent() != null) {
+                    target.packageName = launch.getComponent().getPackageName();
+                    target.activityName = launch.getComponent().getClassName();
+                    target.applicationInfo = preferred.activityInfo.applicationInfo;
+                    return;
+                }
+            }
+            List<ResolveInfo> matches = pm.queryIntentActivities(intent, 0);
+            if (matches != null) {
+                for (ResolveInfo ri : matches) {
+                    if (ri == null || ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (context.getPackageName().equals(pkg) || "android".equals(pkg)) continue;
+                    Intent launch = pm.getLaunchIntentForPackage(pkg);
+                    if (launch != null && launch.getComponent() != null) {
+                        target.packageName = launch.getComponent().getPackageName();
+                        target.activityName = launch.getComponent().getClassName();
+                        target.applicationInfo = ri.activityInfo.applicationInfo;
+                        return;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public void loadInstalledAppsAsync(AppsLoadedCallback callback) {
         executor.execute(() -> {
-            List<AppEntry> result = new ArrayList<>(getBuiltinApps());
+            List<AppEntry> defaults = getBuiltinApps();
+            List<AppEntry> result = new ArrayList<>(defaults);
             Set<String> seenKeys = new HashSet<>();
+            Set<String> presetPackages = new HashSet<>();
+            for (AppEntry def : defaults) {
+                if (def.isExternalPreset && def.packageName != null && !def.packageName.isEmpty()) {
+                    seenKeys.add(def.packageName + "/" + def.activityName);
+                    presetPackages.add(def.packageName);
+                }
+            }
+
             PackageManager pm = context.getPackageManager();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -99,6 +241,8 @@ public class AppManager {
                                 String pkg = lai.getComponentName().getPackageName();
                                 String act = lai.getComponentName().getClassName();
                                 if (context.getPackageName().equals(pkg)) continue;
+                                String compKey = pkg + "/" + act;
+                                if (seenKeys.contains(compKey) || presetPackages.contains(pkg)) continue;
 
                                 ApplicationInfo appInfo = lai.getApplicationInfo();
                                 String appName = null;
@@ -139,7 +283,7 @@ public class AppManager {
                     String act = ri.activityInfo.name;
                     if (context.getPackageName().equals(pkg)) continue;
                     String uniqueKey = pkg + "/" + act;
-                    if (seenKeys.contains(uniqueKey)) continue;
+                    if (seenKeys.contains(uniqueKey) || presetPackages.contains(pkg)) continue;
 
                     ApplicationInfo appInfo = ri.activityInfo.applicationInfo;
                     String appName = null;
@@ -198,7 +342,8 @@ public class AppManager {
         List<AppEntry> filtered = new ArrayList<>();
         for (AppEntry app : all) {
             if (app.label.toLowerCase(Locale.US).contains(q)
-                    || app.packageName.toLowerCase(Locale.US).contains(q)) {
+                    || (app.packageName != null && app.packageName.toLowerCase(Locale.US).contains(q))
+                    || (app.presetKey != null && app.presetKey.toLowerCase(Locale.US).contains(q))) {
                 filtered.add(app);
             }
         }
@@ -226,24 +371,44 @@ public class AppManager {
                 return app;
             }
         }
+        if (uniqueKey.startsWith("preset:")) {
+            String pk = uniqueKey.substring("preset:".length());
+            for (AppEntry app : getBuiltinApps()) {
+                if (pk.equals(app.presetKey)) return app;
+            }
+        }
         return null;
     }
 
     public int getBuiltinIconRes(String builtinKey) {
-        if ("file_manager".equals(builtinKey)) return R.drawable.ic_file_manager;
+        if ("this_pc".equals(builtinKey)) return R.drawable.ic_this_pc;
+        if ("file_explorer".equals(builtinKey)) return R.drawable.ic_file_explorer;
+        if ("settings".equals(builtinKey)) return R.drawable.ic_app_settings;
+        if ("control_panel".equals(builtinKey)) return R.drawable.ic_control_panel;
+        if ("recycle_bin".equals(builtinKey)) return R.drawable.ic_recycle_bin;
+        if ("app_installer".equals(builtinKey)) return R.drawable.ic_app_installer;
         if ("browser".equals(builtinKey)) return R.drawable.ic_browser;
-        if ("calculator".equals(builtinKey)) return R.drawable.ic_calculator;
-        if ("notes".equals(builtinKey)) return R.drawable.ic_notes;
-        if ("calendar".equals(builtinKey)) return R.drawable.ic_calendar;
-        if ("clock".equals(builtinKey)) return R.drawable.ic_clock;
         if ("photos".equals(builtinKey)) return R.drawable.ic_photos;
         if ("music".equals(builtinKey)) return R.drawable.ic_music;
         if ("video".equals(builtinKey)) return R.drawable.ic_video;
+        if ("calculator".equals(builtinKey)) return R.drawable.ic_calculator;
+        if ("calendar".equals(builtinKey)) return R.drawable.ic_calendar;
+        if ("clock".equals(builtinKey)) return R.drawable.ic_clock;
+        if ("notes".equals(builtinKey)) return R.drawable.ic_notes;
+        if ("file_manager".equals(builtinKey)) return R.drawable.ic_file_manager;
+        if ("task_manager".equals(builtinKey)) return R.drawable.ic_task_manager;
+        if ("system_info".equals(builtinKey)) return R.drawable.ic_system_info;
+        if ("downloads".equals(builtinKey)) return R.drawable.ic_downloads_app;
         if ("pdf".equals(builtinKey)) return R.drawable.ic_pdf;
         if ("text_editor".equals(builtinKey)) return R.drawable.ic_text_editor;
-        if ("webapp_manager".equals(builtinKey)) return R.drawable.ic_webapp;
-        if ("system_info".equals(builtinKey)) return R.drawable.ic_system_info;
-        if ("settings".equals(builtinKey)) return R.drawable.ic_app_settings;
+        return R.drawable.ic_folder;
+    }
+
+    public int getPresetFallbackIconRes(String presetKey) {
+        if ("chrome".equals(presetKey)) return R.drawable.ic_chrome_fallback;
+        if ("google_search".equals(presetKey)) return R.drawable.ic_google_search_fallback;
+        if ("camera".equals(presetKey)) return R.drawable.ic_camera_fallback;
+        if ("gallery".equals(presetKey)) return R.drawable.ic_gallery_fallback;
         return R.drawable.ic_folder;
     }
 
@@ -253,6 +418,13 @@ public class AppManager {
 
         if (app.isBuiltin) {
             return ContextCompat.getDrawable(context, getBuiltinIconRes(app.builtinKey));
+        }
+
+        if (app.isExternalPreset) {
+            ensurePresetResolved(app);
+            if (app.packageName == null || app.packageName.isEmpty()) {
+                return ContextCompat.getDrawable(context, getPresetFallbackIconRes(app.presetKey));
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && app.packageName != null && !app.packageName.isEmpty()) {
@@ -312,6 +484,9 @@ public class AppManager {
             }
         }
 
+        if (app.isExternalPreset) {
+            return ContextCompat.getDrawable(context, getPresetFallbackIconRes(app.presetKey));
+        }
         return pm.getDefaultActivityIcon();
     }
 
@@ -356,7 +531,12 @@ public class AppManager {
             return;
         }
 
-        target.setImageDrawable(null);
+        if (app.isExternalPreset) {
+            target.setImageResource(getPresetFallbackIconRes(app.presetKey));
+        } else {
+            target.setImageDrawable(null);
+        }
+
         executor.execute(() -> {
             Drawable d = resolveOriginalDrawable(app);
             if (d != null) {
@@ -391,6 +571,13 @@ public class AppManager {
         AppEntry found = findByKey(uniqueKey);
         if (found != null) {
             bindAppIcon(target, found);
+            return;
+        }
+
+        if (uniqueKey.startsWith("preset:")) {
+            String presetKey = uniqueKey.substring("preset:".length());
+            AppEntry preset = AppEntry.externalPreset(presetKey, presetKey);
+            bindAppIcon(target, preset);
             return;
         }
 
@@ -477,6 +664,11 @@ public class AppManager {
     }
 
     public boolean launchExternalApp(String packageName, String activityName) {
+        return launchExternalApp(packageName, activityName, null);
+    }
+
+    public boolean launchExternalApp(String packageName, String activityName, String countKeyOverride) {
+        if (packageName == null || packageName.isEmpty()) return false;
         try {
             Intent intent;
             if (activityName != null && !activityName.isEmpty()) {
@@ -489,7 +681,10 @@ public class AppManager {
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(intent);
-                config.incrementLaunchCount(packageName + "/" + (activityName != null ? activityName : ""));
+                String statKey = (countKeyOverride != null && !countKeyOverride.isEmpty())
+                        ? countKeyOverride
+                        : (packageName + "/" + (activityName != null ? activityName : ""));
+                config.incrementLaunchCount(statKey);
                 return true;
             }
         } catch (Exception ignored) {
@@ -498,6 +693,7 @@ public class AppManager {
     }
 
     public void openAppInfo(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return;
         try {
             Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
             intent.setData(Uri.parse("package:" + packageName));
@@ -508,6 +704,7 @@ public class AppManager {
     }
 
     public void uninstallApp(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return;
         try {
             Intent intent = new Intent(Intent.ACTION_DELETE);
             intent.setData(Uri.parse("package:" + packageName));

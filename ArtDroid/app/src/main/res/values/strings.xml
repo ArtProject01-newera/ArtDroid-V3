@@ -269,4 +269,9 @@
     <string name="lbl_open_source_info">Open Source &amp; License</string>
     <string name="lbl_github_repo">GitHub Repository</string>
     <string name="lbl_check_version">Check Version Information</string>
+
+    <string name="app_not_installed_msg">%1$s is not installed on this device.</string>
+    <string name="move_to_recycle_bin">Move to Recycle Bin</string>
+    <string name="recycle_bin_restored">Restored %1$s</string>
+    <string name="recycle_bin_emptied">Recycle Bin emptied</string>
 </resources>

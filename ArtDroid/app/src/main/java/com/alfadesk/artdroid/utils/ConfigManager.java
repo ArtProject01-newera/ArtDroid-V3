@@ -39,6 +39,8 @@ public class ConfigManager {
     private static final String KEY_ACTIVE_WORKSPACE = "active_workspace";
     private static final String KEY_WORKSPACE_NAMES = "workspace_names";
     private static final String KEY_INITIALIZED = "desktop_initialized";
+    private static final String KEY_APP_CATALOG_VERSION = "app_catalog_version";
+    public static final int CURRENT_CATALOG_VERSION = 2;
     private static final String KEY_LANGUAGE_CODE = "language_code";
     private static final String KEY_DISPLAY_PROFILE = "display_profile";
     private static final String KEY_DISPLAY_SCALE = "display_scale_percent";
@@ -147,6 +149,14 @@ public class ConfigManager {
         prefs.edit().putBoolean(KEY_INITIALIZED, initialized).apply();
     }
 
+    public int getAppCatalogVersion() {
+        return prefs.getInt(KEY_APP_CATALOG_VERSION, 1);
+    }
+
+    public void setAppCatalogVersion(int version) {
+        prefs.edit().putInt(KEY_APP_CATALOG_VERSION, version).apply();
+    }
+
     public List<DesktopItem> loadDesktopItems() {
         List<DesktopItem> list = new ArrayList<>();
         String raw = prefs.getString(KEY_DESKTOP_ITEMS, "[]");
@@ -188,23 +198,42 @@ public class ConfigManager {
         return true;
     }
 
+    public static List<String> getDefaultPinnedAppKeys() {
+        List<String> out = new ArrayList<>();
+        out.add("builtin:this_pc");
+        out.add("builtin:file_explorer");
+        out.add("preset:chrome");
+        out.add("builtin:browser");
+        out.add("builtin:photos");
+        out.add("builtin:music");
+        out.add("builtin:notes");
+        out.add("builtin:calculator");
+        out.add("builtin:task_manager");
+        out.add("builtin:control_panel");
+        out.add("builtin:recycle_bin");
+        out.add("builtin:settings");
+        return out;
+    }
+
+    public static boolean isRemovedLegacyAppKey(String key) {
+        return "builtin:webapp_manager".equals(key)
+                || "builtin:pdf".equals(key)
+                || "builtin:text_editor".equals(key);
+    }
+
     public List<String> getPinnedApps() {
         List<String> out = new ArrayList<>();
         String raw = prefs.getString(KEY_PINNED_APPS, "");
         if (raw.isEmpty()) {
-            out.add("builtin:file_manager");
-            out.add("builtin:browser");
-            out.add("builtin:notes");
-            out.add("builtin:calculator");
-            out.add("builtin:photos");
-            out.add("builtin:music");
-            out.add("builtin:settings");
-            return out;
+            return getDefaultPinnedAppKeys();
         }
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
-                out.add(arr.optString(i));
+                String k = arr.optString(i);
+                if (k != null && !k.isEmpty() && !isRemovedLegacyAppKey(k)) {
+                    out.add(k);
+                }
             }
         } catch (JSONException ignored) {
         }
@@ -225,6 +254,58 @@ public class ConfigManager {
             list.add(key);
         }
         savePinnedApps(list);
+    }
+
+    public List<DesktopItem> stripLegacyDefaultItems(List<DesktopItem> current) {
+        List<DesktopItem> kept = new ArrayList<>();
+        for (DesktopItem item : current) {
+            if (item == null) continue;
+            if (DesktopItem.TYPE_BUILTIN.equals(item.type)) {
+                String k = item.builtinKey != null ? item.builtinKey : "";
+                // Strip all old built-in default shortcuts so HyperDroid layout replaces them cleanly
+                if ("webapp_manager".equals(k) || "pdf".equals(k) || "text_editor".equals(k)
+                        || "file_manager".equals(k) || "browser".equals(k) || "notes".equals(k)
+                        || "calculator".equals(k) || "photos".equals(k) || "music".equals(k)
+                        || "calendar".equals(k) || "clock".equals(k) || "video".equals(k)
+                        || "system_info".equals(k) || "settings".equals(k)) {
+                    continue;
+                }
+            } else if (DesktopItem.TYPE_FOLDER.equals(item.type) && "Utilities".equals(item.title)) {
+                boolean onlyLegacyChildren = true;
+                for (DesktopItem c : item.children) {
+                    if (c == null || !DesktopItem.TYPE_BUILTIN.equals(c.type)) {
+                        onlyLegacyChildren = false;
+                        break;
+                    }
+                    String ck = c.builtinKey != null ? c.builtinKey : "";
+                    if (!"clock".equals(ck) && !"pdf".equals(ck) && !"text_editor".equals(ck) && !"video".equals(ck)) {
+                        onlyLegacyChildren = false;
+                        break;
+                    }
+                }
+                if (onlyLegacyChildren) continue;
+            } else if (DesktopItem.TYPE_WEB.equals(item.type)
+                    && "Google".equals(item.title)
+                    && "https://www.google.com".equalsIgnoreCase(item.url)) {
+                continue;
+            }
+            kept.add(item);
+        }
+        return kept;
+    }
+
+    public void migratePinnedAppsForHyperDroid() {
+        List<String> cur = getPinnedApps();
+        List<String> defaults = getDefaultPinnedAppKeys();
+        List<String> merged = new ArrayList<>(defaults);
+        for (String k : cur) {
+            if (k == null || k.isEmpty() || isRemovedLegacyAppKey(k)) continue;
+            // Keep any external user-pinned apps (not old builtin defaults)
+            if (!k.startsWith("builtin:") && !merged.contains(k)) {
+                merged.add(k);
+            }
+        }
+        savePinnedApps(merged);
     }
 
     public void addRecentFile(String path) {

@@ -10,15 +10,18 @@ public class AppEntry {
     public ApplicationInfo applicationInfo;
     public boolean isBuiltin;
     public String builtinKey;
+    public boolean isExternalPreset;
+    public String presetKey;
     public int launchCount;
     public int notificationCount;
 
     public AppEntry(String label, String packageName, String activityName) {
         this.label = label;
         this.originalLabel = label;
-        this.packageName = packageName;
-        this.activityName = activityName;
+        this.packageName = packageName != null ? packageName : "";
+        this.activityName = activityName != null ? activityName : "";
         this.isBuiltin = false;
+        this.isExternalPreset = false;
     }
 
     public static AppEntry builtin(String label, String builtinKey) {
@@ -28,7 +31,20 @@ public class AppEntry {
         return entry;
     }
 
+    public static AppEntry externalPreset(String label, String presetKey) {
+        AppEntry entry = new AppEntry(label, "", "");
+        entry.isExternalPreset = true;
+        entry.presetKey = presetKey;
+        return entry;
+    }
+
+    public boolean isResolvedExternal() {
+        return packageName != null && !packageName.isEmpty() && !isBuiltin;
+    }
+
     public String getUniqueKey() {
-        return isBuiltin ? ("builtin:" + builtinKey) : (packageName + "/" + activityName);
+        if (isBuiltin) return "builtin:" + builtinKey;
+        if (isExternalPreset) return "preset:" + presetKey;
+        return packageName + "/" + activityName;
     }
 }

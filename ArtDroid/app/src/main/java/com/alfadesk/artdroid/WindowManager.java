@@ -42,7 +42,11 @@ public class WindowManager {
     }
 
     public void addListener(WindowChangeListener l) {
-        if (!listeners.contains(l)) listeners.add(l);
+        if (l != null && !listeners.contains(l)) listeners.add(l);
+    }
+
+    public void removeListener(WindowChangeListener l) {
+        listeners.remove(l);
     }
 
     private void notifyChanged() {

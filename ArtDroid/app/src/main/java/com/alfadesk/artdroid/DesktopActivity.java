@@ -60,6 +60,7 @@ import com.alfadesk.artdroid.utils.ConfigManager;
 import com.alfadesk.artdroid.utils.DisplayProfileHelper;
 import com.alfadesk.artdroid.utils.IconCache;
 import com.alfadesk.artdroid.utils.LocaleHelper;
+import com.alfadesk.artdroid.utils.RecycleBinManager;
 import com.alfadesk.artdroid.utils.SystemTrayHelper;
 import com.alfadesk.artdroid.utils.ThemeHelper;
 
@@ -611,11 +612,51 @@ public class DesktopActivity extends AppCompatActivity implements
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
+        if ("browser".equals(key) && (!config.isFloatingWindowEnabled() || !config.isWebAppFloatingDefault())) {
+            Intent browser = new Intent(this, BrowserActivity.class);
+            if (initialFilePath != null && !initialFilePath.isEmpty()) {
+                browser.putExtra("url", initialFilePath);
+            }
+            startActivity(browser);
+            config.incrementLaunchCount("builtin:browser");
+            return;
+        }
+        if ("file_explorer".equals(key) && initialFilePath != null && !initialFilePath.isEmpty()) {
+            for (WindowInfo existing : windowManager.getWindows()) {
+                if ("builtin:file_explorer".equals(existing.appKey)) {
+                    windowManager.closeWindow(existing);
+                    break;
+                }
+            }
+        }
         View content = BuiltInAppFactory.createView(this, key, initialFilePath,
                 new BuiltInAppFactory.AppHostBridge() {
                     @Override
                     public void openFileInViewer(String viewerKey, String path) {
                         launchBuiltInApp(viewerKey, path);
+                    }
+                    @Override
+                    public void openBuiltInApp(String appKey) {
+                        launchBuiltInApp(appKey, null);
+                    }
+                    @Override
+                    public void openFolderInExplorer(String folderCategory) {
+                        launchBuiltInApp("file_explorer", folderCategory);
+                    }
+                    @Override
+                    public void openSettingsCategory(String categoryName) {
+                        Intent i = new Intent(DesktopActivity.this, SettingsActivity.class);
+                        if (categoryName != null && !categoryName.isEmpty()) {
+                            i.putExtra(SettingsActivity.EXTRA_CATEGORY, categoryName);
+                        }
+                        startActivity(i);
+                    }
+                    @Override
+                    public void refreshDesktop() {
+                        desktopItems.clear();
+                        desktopItems.addAll(config.loadDesktopItems());
+                        deduplicateDesktopItems();
+                        renderDesktopItems();
                     }
                     @Override
                     public void requestSafFolder(SafFolderCallback cb) {
@@ -646,6 +687,30 @@ public class DesktopActivity extends AppCompatActivity implements
                         desktopItems.add(item);
                         config.saveDesktopItems(desktopItems);
                         renderDesktopItems();
+                    }
+                    @Override
+                    public List<WindowInfo> getOpenWindows() {
+                        return windowManager != null ? windowManager.getWindows() : java.util.Collections.emptyList();
+                    }
+                    @Override
+                    public void focusWindow(WindowInfo win) {
+                        if (windowManager != null && win != null) windowManager.focusWindow(win);
+                    }
+                    @Override
+                    public void minimizeWindow(WindowInfo win) {
+                        if (windowManager != null && win != null) windowManager.minimizeWindow(win);
+                    }
+                    @Override
+                    public void closeWindow(WindowInfo win) {
+                        if (windowManager != null && win != null) windowManager.closeWindow(win);
+                    }
+                    @Override
+                    public void addWindowChangeListener(WindowManager.WindowChangeListener listener) {
+                        if (windowManager != null) windowManager.addListener(listener);
+                    }
+                    @Override
+                    public void removeWindowChangeListener(WindowManager.WindowChangeListener listener) {
+                        if (windowManager != null) windowManager.removeListener(listener);
                     }
                 });
         String title = BuiltInAppFactory.getTitleForKey(key);
@@ -678,10 +743,24 @@ public class DesktopActivity extends AppCompatActivity implements
         if (app.isBuiltin) {
             launchBuiltInApp(app.builtinKey, null);
         } else {
+            if (app.isExternalPreset) {
+                appManager.ensurePresetResolved(app);
+                if (!app.isResolvedExternal()) {
+                    Toast.makeText(this, getString(R.string.app_not_installed_msg, app.label), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
             Runnable performLaunch = () -> {
-                boolean ok = appManager.launchExternalApp(app.packageName, app.activityName);
+                boolean ok = appManager.launchExternalApp(
+                        app.packageName,
+                        app.activityName,
+                        app.isExternalPreset ? app.getUniqueKey() : null);
                 if (!ok) {
-                    Toast.makeText(this, "Unable to launch " + app.label, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this,
+                            app.isExternalPreset
+                                    ? getString(R.string.app_not_installed_msg, app.label)
+                                    : ("Unable to launch " + app.label),
+                            Toast.LENGTH_SHORT).show();
                 }
             };
             if (config.isConfirmExternalLaunch()) {
@@ -698,11 +777,16 @@ public class DesktopActivity extends AppCompatActivity implements
     }
 
     private void launchByUniqueKey(String uniqueKey) {
-        if (uniqueKey != null && uniqueKey.startsWith("builtin:")) {
+        if (uniqueKey == null) return;
+        if (uniqueKey.startsWith("builtin:")) {
             launchBuiltInApp(uniqueKey.substring("builtin:".length()), null);
             return;
         }
         AppEntry app = appManager.findByKey(uniqueKey);
+        if (app == null && uniqueKey.startsWith("preset:")) {
+            String pk = uniqueKey.substring("preset:".length());
+            app = AppEntry.externalPreset(pk, pk);
+        }
         if (app != null) {
             launchAppEntry(app);
         }
@@ -769,7 +853,7 @@ public class DesktopActivity extends AppCompatActivity implements
                     promptCreateFolder(ws);
                     break;
                 case 2:
-                    launchBuiltInApp("text_editor", null);
+                    launchBuiltInApp("notes", null);
                     break;
                 case 3:
                     promptCreateWebAppShortcut(ws);
@@ -883,6 +967,7 @@ public class DesktopActivity extends AppCompatActivity implements
         clone.packageName = copied.packageName;
         clone.activityName = copied.activityName;
         clone.builtinKey = copied.builtinKey;
+        clone.presetKey = copied.presetKey;
         clone.url = copied.url;
         clone.customIconUri = copied.customIconUri;
         clone.gridCol = cell[0];
@@ -896,9 +981,7 @@ public class DesktopActivity extends AppCompatActivity implements
     public void addAppShortcutToDesktop(AppEntry app) {
         if (app == null) return;
         int ws = config.getActiveWorkspace();
-        String targetKey = app.isBuiltin
-                ? ("builtin:" + app.builtinKey)
-                : ("app:" + app.packageName + "/" + app.activityName);
+        String targetKey = app.getUniqueKey();
         for (DesktopItem existing : desktopItems) {
             if (existing.workspaceIndex == ws && targetKey.equals(existing.getShortcutDedupeKey())) {
                 Toast.makeText(this, app.label + " is already on this Desktop", Toast.LENGTH_SHORT).show();
@@ -906,9 +989,14 @@ public class DesktopActivity extends AppCompatActivity implements
             }
         }
         int[] cell = findNextFreeCell(ws);
-        DesktopItem item = app.isBuiltin
-                ? DesktopItem.createBuiltin(app.label, app.builtinKey, cell[0], cell[1], ws)
-                : DesktopItem.createApp(app.label, app.packageName, app.activityName, cell[0], cell[1], ws);
+        DesktopItem item;
+        if (app.isBuiltin) {
+            item = DesktopItem.createBuiltin(app.label, app.builtinKey, cell[0], cell[1], ws);
+        } else if (app.isExternalPreset) {
+            item = DesktopItem.createPreset(app.label, app.presetKey, cell[0], cell[1], ws);
+        } else {
+            item = DesktopItem.createApp(app.label, app.packageName, app.activityName, cell[0], cell[1], ws);
+        }
         desktopItems.add(item);
         config.saveDesktopItems(desktopItems);
         renderDesktopItems();
@@ -1174,7 +1262,7 @@ public class DesktopActivity extends AppCompatActivity implements
                 }
                 if (DesktopItem.TYPE_WIDGET_TOOLS.equals(item.type)) {
                     View toolsView = LayoutInflater.from(this).inflate(R.layout.item_widget_tools, desktopGridLayer, false);
-                    toolsView.findViewById(R.id.btnWidgetFiles).setOnClickListener(v -> launchBuiltInApp("file_manager", null));
+                    toolsView.findViewById(R.id.btnWidgetFiles).setOnClickListener(v -> launchBuiltInApp("file_explorer", null));
                     toolsView.findViewById(R.id.btnWidgetBrowser).setOnClickListener(v -> launchBuiltInApp("browser", null));
                     toolsView.findViewById(R.id.btnWidgetSettings).setOnClickListener(v -> launchBuiltInApp("settings", null));
                     toolsView.findViewById(R.id.btnWidgetSearch).setOnClickListener(v -> openStartSearch());
@@ -1305,6 +1393,18 @@ public class DesktopActivity extends AppCompatActivity implements
             iv.setImageResource(R.drawable.ic_webapp);
         } else if (DesktopItem.TYPE_BUILTIN.equals(item.type)) {
             iv.setImageResource(appManager.getBuiltinIconRes(item.builtinKey));
+        } else if (DesktopItem.TYPE_PRESET.equals(item.type)) {
+            String key = "preset:" + item.presetKey;
+            appManager.bindIconByKey(iv, key);
+            AppEntry preset = appManager.findByKey(key);
+            if (tvBadge != null && config.isNotifBadgeEnabled()
+                    && preset != null && preset.isResolvedExternal()) {
+                int count = ArtNotificationListenerService.getBadgeCount(preset.packageName);
+                if (count > 0) {
+                    tvBadge.setVisibility(View.VISIBLE);
+                    tvBadge.setText(String.valueOf(count));
+                }
+            }
         } else {
             AppEntry app = appManager.findByKey(item.packageName + "/" + item.activityName);
             if (app == null) {
@@ -1431,6 +1531,8 @@ public class DesktopActivity extends AppCompatActivity implements
     private void openDesktopItem(DesktopItem item) {
         if (DesktopItem.TYPE_BUILTIN.equals(item.type)) {
             launchBuiltInApp(item.builtinKey, null);
+        } else if (DesktopItem.TYPE_PRESET.equals(item.type)) {
+            launchByUniqueKey("preset:" + item.presetKey);
         } else if (DesktopItem.TYPE_APP.equals(item.type)) {
             if (config.isConfirmExternalLaunch()) {
                 new AlertDialog.Builder(this)
@@ -1545,9 +1647,14 @@ public class DesktopActivity extends AppCompatActivity implements
                 .setTitle("Add App to " + folder.title)
                 .setAdapter(pickerAdapter, (d, which) -> {
                     AppEntry picked = apps.get(which);
-                    DesktopItem child = picked.isBuiltin
-                            ? DesktopItem.createBuiltin(picked.label, picked.builtinKey, 0, 0, folder.workspaceIndex)
-                            : DesktopItem.createApp(picked.label, picked.packageName, picked.activityName, 0, 0, folder.workspaceIndex);
+                    DesktopItem child;
+                    if (picked.isBuiltin) {
+                        child = DesktopItem.createBuiltin(picked.label, picked.builtinKey, 0, 0, folder.workspaceIndex);
+                    } else if (picked.isExternalPreset) {
+                        child = DesktopItem.createPreset(picked.label, picked.presetKey, 0, 0, folder.workspaceIndex);
+                    } else {
+                        child = DesktopItem.createApp(picked.label, picked.packageName, picked.activityName, 0, 0, folder.workspaceIndex);
+                    }
                     folder.children.add(child);
                     config.saveDesktopItems(desktopItems);
                     openFolderDialog(folder);
@@ -1556,6 +1663,16 @@ public class DesktopActivity extends AppCompatActivity implements
     }
 
     private void showShortcutContextMenu(View anchor, DesktopItem item) {
+        AppEntry resolvedPreset = DesktopItem.TYPE_PRESET.equals(item.type)
+                ? appManager.findByKey("preset:" + item.presetKey)
+                : null;
+        if (resolvedPreset != null) {
+            appManager.ensurePresetResolved(resolvedPreset);
+        }
+        String externalPkg = DesktopItem.TYPE_APP.equals(item.type)
+                ? item.packageName
+                : (resolvedPreset != null && resolvedPreset.isResolvedExternal() ? resolvedPreset.packageName : "");
+
         PopupMenu menu = new PopupMenu(this, anchor);
         if (item.isWidget()) {
             menu.getMenu().add(0, 10, 0, "Resize Widget…");
@@ -1574,8 +1691,8 @@ public class DesktopActivity extends AppCompatActivity implements
             if (item.customIconUri != null && !item.customIconUri.isEmpty()) {
                 menu.getMenu().add(0, 9, 5, "Reset Default Icon");
             }
-            menu.getMenu().add(0, 5, 6, "Delete Shortcut");
-            if (DesktopItem.TYPE_APP.equals(item.type)) {
+            menu.getMenu().add(0, 5, 6, R.string.move_to_recycle_bin);
+            if (externalPkg != null && !externalPkg.isEmpty()) {
                 menu.getMenu().add(0, 6, 7, "App Info");
                 menu.getMenu().add(0, 7, 8, "Uninstall App");
             }
@@ -1598,15 +1715,22 @@ public class DesktopActivity extends AppCompatActivity implements
                     iconPickerLauncher.launch("image/*");
                     break;
                 case 5:
+                    if (!item.isWidget()) {
+                        RecycleBinManager.moveDesktopItemToTrash(this, item);
+                    }
                     desktopItems.remove(item);
                     config.saveDesktopItems(desktopItems);
                     renderDesktopItems();
                     break;
                 case 6:
-                    appManager.openAppInfo(item.packageName);
+                    if (externalPkg != null && !externalPkg.isEmpty()) {
+                        appManager.openAppInfo(externalPkg);
+                    }
                     break;
                 case 7:
-                    appManager.uninstallApp(item.packageName);
+                    if (externalPkg != null && !externalPkg.isEmpty()) {
+                        appManager.uninstallApp(externalPkg);
+                    }
                     break;
                 case 8:
                     Intent browser = new Intent(this, BrowserActivity.class);

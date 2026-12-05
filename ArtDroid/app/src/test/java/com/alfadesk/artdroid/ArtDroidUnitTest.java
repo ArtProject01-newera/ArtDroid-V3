@@ -3,8 +3,10 @@ package com.alfadesk.artdroid;
 import com.alfadesk.artdroid.apps.CalculatorView;
 import com.alfadesk.artdroid.model.AppEntry;
 import com.alfadesk.artdroid.model.DesktopItem;
+import com.alfadesk.artdroid.model.RecycleBinEntry;
 import com.alfadesk.artdroid.model.WebAppEntry;
 import com.alfadesk.artdroid.settings.SettingsCategory;
+import com.alfadesk.artdroid.utils.ConfigManager;
 import com.alfadesk.artdroid.utils.DisplayProfileHelper;
 import com.alfadesk.artdroid.utils.ThemeHelper;
 
@@ -35,6 +37,7 @@ public class ArtDroidUnitTest {
         DesktopItem folder = DesktopItem.createFolder("Work", 2, 3, 1);
         folder.children.add(DesktopItem.createBuiltin("Notes", "notes", 0, 0, 1));
         folder.children.add(DesktopItem.createWeb("Google", "https://www.google.com", 0, 0, 1));
+        folder.children.add(DesktopItem.createPreset("Google Chrome", "chrome", 0, 0, 1));
 
         JSONObject json = folder.toJson();
         DesktopItem restored = DesktopItem.fromJson(json);
@@ -44,9 +47,12 @@ public class ArtDroidUnitTest {
         assertEquals(2, restored.gridCol);
         assertEquals(3, restored.gridRow);
         assertEquals(1, restored.workspaceIndex);
-        assertEquals(2, restored.children.size());
+        assertEquals(3, restored.children.size());
         assertEquals("Notes", restored.children.get(0).title);
         assertEquals("https://www.google.com", restored.children.get(1).url);
+        assertEquals(DesktopItem.TYPE_PRESET, restored.children.get(2).type);
+        assertEquals("chrome", restored.children.get(2).presetKey);
+        assertEquals("preset:chrome", restored.children.get(2).getShortcutDedupeKey());
     }
 
     @Test
@@ -90,11 +96,67 @@ public class ArtDroidUnitTest {
         assertTrue(builtin.isBuiltin);
         assertEquals("builtin:calculator", builtin.getUniqueKey());
 
+        AppEntry preset = AppEntry.externalPreset("Google Chrome", "chrome");
+        assertTrue(preset.isExternalPreset);
+        assertFalse(preset.isResolvedExternal());
+        assertEquals("preset:chrome", preset.getUniqueKey());
+
         AppEntry ext = new AppEntry("Sample", "com.example.app", "com.example.app.MainActivity");
         assertEquals("com.example.app/com.example.app.MainActivity", ext.getUniqueKey());
         assertEquals("Sample", ext.originalLabel);
         ext.label = "Custom Sample";
         assertEquals("Sample", ext.originalLabel);
+    }
+
+    @Test
+    public void hyperDroidCatalogReplacesOldDefaultsWithExactTwentyTwoApps() {
+        List<AppEntry> catalog = AppManager.buildHyperDroidDefaultCatalog();
+        assertEquals(22, catalog.size());
+
+        Set<String> keys = new HashSet<>();
+        Set<String> labels = new HashSet<>();
+        for (AppEntry e : catalog) {
+            keys.add(e.getUniqueKey());
+            labels.add(e.label);
+            assertFalse(ConfigManager.isRemovedLegacyAppKey(e.getUniqueKey()));
+        }
+
+        List<String> expectedLabels = Arrays.asList(
+                "This PC", "File Explorer", "Settings", "Control Panel", "Recycle Bin", "App Installer",
+                "Google Chrome", "Browser", "Google Search",
+                "Photos", "Music", "Video Player", "Camera",
+                "Calculator", "Calendar", "Clock", "Notes", "File Manager",
+                "Task Manager", "System Information", "Downloads", "Gallery"
+        );
+        for (String expected : expectedLabels) {
+            assertTrue("Missing HyperDroid app: " + expected, labels.contains(expected));
+        }
+
+        assertFalse(keys.contains("builtin:webapp_manager"));
+        assertFalse(keys.contains("builtin:pdf"));
+        assertFalse(keys.contains("builtin:text_editor"));
+
+        List<DesktopItem> desktopDefaults = MainActivity.buildHyperDroidDesktopShortcuts();
+        assertEquals(22, desktopDefaults.size());
+        for (String pinned : ConfigManager.getDefaultPinnedAppKeys()) {
+            assertFalse(ConfigManager.isRemovedLegacyAppKey(pinned));
+        }
+    }
+
+    @Test
+    public void recycleBinEntryRoundTripsDesktopAndFileItems() throws Exception {
+        DesktopItem item = DesktopItem.createBuiltin("Notes", "notes", 1, 2, 0);
+        RecycleBinEntry trashShortcut = RecycleBinEntry.fromDesktopItem(item);
+        RecycleBinEntry restoredShortcut = RecycleBinEntry.fromJson(trashShortcut.toJson());
+        assertEquals(RecycleBinEntry.KIND_DESKTOP, restoredShortcut.kind);
+        assertEquals("Notes", restoredShortcut.title);
+        assertFalse(restoredShortcut.desktopItemJson.isEmpty());
+
+        RecycleBinEntry trashFile = RecycleBinEntry.fromLocalFile("doc.txt", "/sdcard/doc.txt", "/data/trash/doc.txt", 2048);
+        RecycleBinEntry restoredFile = RecycleBinEntry.fromJson(trashFile.toJson());
+        assertEquals(RecycleBinEntry.KIND_FILE, restoredFile.kind);
+        assertEquals("doc.txt", restoredFile.title);
+        assertEquals(2048L, restoredFile.sizeBytes);
     }
 
     @Test

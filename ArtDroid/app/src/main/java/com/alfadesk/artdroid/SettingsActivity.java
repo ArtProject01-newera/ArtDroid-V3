@@ -38,6 +38,7 @@ import com.alfadesk.artdroid.utils.ThemeHelper;
 
 public class SettingsActivity extends AppCompatActivity implements SettingsPagesRenderer.SettingsHost {
 
+    public static final String EXTRA_CATEGORY = "extra_settings_category";
     private static final String STATE_CATEGORY = "selected_category";
     private static final String STATE_PREVIEW_THEME = "preview_theme_mode";
     private static final String STATE_PENDING_LANG = "pending_language";
@@ -158,6 +159,14 @@ public class SettingsActivity extends AppCompatActivity implements SettingsPages
             previewThemeMode = savedInstanceState.getInt(STATE_PREVIEW_THEME, config.getThemeMode());
             pendingLanguageCode = savedInstanceState.getString(STATE_PENDING_LANG, config.getLanguageCode());
         } else {
+            String extraCat = getIntent() != null ? getIntent().getStringExtra(EXTRA_CATEGORY) : null;
+            if (extraCat != null && !extraCat.isEmpty()) {
+                try {
+                    currentCategory = SettingsCategory.valueOf(extraCat);
+                } catch (IllegalArgumentException ignored) {
+                    currentCategory = SettingsCategory.HOME;
+                }
+            }
             previewThemeMode = config.getThemeMode();
             pendingLanguageCode = config.getLanguageCode();
         }

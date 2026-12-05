@@ -11,6 +11,7 @@ import java.util.UUID;
 public class DesktopItem {
     public static final String TYPE_APP = "app";
     public static final String TYPE_BUILTIN = "builtin";
+    public static final String TYPE_PRESET = "preset";
     public static final String TYPE_FOLDER = "folder";
     public static final String TYPE_WEB = "web";
     public static final String TYPE_WIDGET_SYSTEM = "widget_system";
@@ -23,6 +24,7 @@ public class DesktopItem {
     public String packageName;
     public String activityName;
     public String builtinKey;
+    public String presetKey;
     public String url;
     public String customIconUri;
     public String noteText;
@@ -60,6 +62,7 @@ public class DesktopItem {
 
     public String getShortcutDedupeKey() {
         if (TYPE_BUILTIN.equals(type)) return "builtin:" + (builtinKey != null ? builtinKey : "");
+        if (TYPE_PRESET.equals(type)) return "preset:" + (presetKey != null ? presetKey : "");
         if (TYPE_APP.equals(type)) return "app:" + (packageName != null ? packageName : "") + "/" + (activityName != null ? activityName : "");
         if (TYPE_WEB.equals(type)) return "web:" + (url != null ? url : "");
         return null;
@@ -70,6 +73,17 @@ public class DesktopItem {
         item.type = TYPE_BUILTIN;
         item.title = title;
         item.builtinKey = builtinKey;
+        item.gridCol = col;
+        item.gridRow = row;
+        item.workspaceIndex = workspace;
+        return item;
+    }
+
+    public static DesktopItem createPreset(String title, String presetKey, int col, int row, int workspace) {
+        DesktopItem item = new DesktopItem();
+        item.type = TYPE_PRESET;
+        item.title = title;
+        item.presetKey = presetKey;
         item.gridCol = col;
         item.gridRow = row;
         item.workspaceIndex = workspace;
@@ -154,6 +168,7 @@ public class DesktopItem {
         obj.put("packageName", packageName != null ? packageName : "");
         obj.put("activityName", activityName != null ? activityName : "");
         obj.put("builtinKey", builtinKey != null ? builtinKey : "");
+        obj.put("presetKey", presetKey != null ? presetKey : "");
         obj.put("url", url != null ? url : "");
         obj.put("customIconUri", customIconUri != null ? customIconUri : "");
         obj.put("noteText", noteText != null ? noteText : "");
@@ -180,6 +195,7 @@ public class DesktopItem {
         item.packageName = obj.optString("packageName", "");
         item.activityName = obj.optString("activityName", "");
         item.builtinKey = obj.optString("builtinKey", "");
+        item.presetKey = obj.optString("presetKey", "");
         item.url = obj.optString("url", "");
         item.customIconUri = obj.optString("customIconUri", "");
         item.noteText = obj.optString("noteText", "");

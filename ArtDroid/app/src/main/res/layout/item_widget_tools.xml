@@ -37,9 +37,9 @@
             <ImageView
                 android:layout_width="16dp"
                 android:layout_height="16dp"
-                android:contentDescription="Files"
+                android:contentDescription="File Explorer"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_file_manager" />
+                android:src="@drawable/ic_file_explorer" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -47,7 +47,7 @@
                 android:layout_marginStart="6dp"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:text="Files"
+                android:text="Explorer"
                 android:textColor="@color/art_text_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />

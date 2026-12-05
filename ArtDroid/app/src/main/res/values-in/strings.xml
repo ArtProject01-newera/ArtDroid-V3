@@ -269,4 +269,9 @@
     <string name="lbl_open_source_info">Open Source &amp; Lisensi</string>
     <string name="lbl_github_repo">Repositori GitHub</string>
     <string name="lbl_check_version">Periksa Informasi Versi</string>
+
+    <string name="app_not_installed_msg">Aplikasi %1$s belum tersedia di perangkat ini.</string>
+    <string name="move_to_recycle_bin">Pindahkan ke Recycle Bin</string>
+    <string name="recycle_bin_restored">%1$s dipulihkan</string>
+    <string name="recycle_bin_emptied">Recycle Bin dikosongkan</string>
 </resources>

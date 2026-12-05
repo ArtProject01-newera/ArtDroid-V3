@@ -318,7 +318,7 @@ public class StartMenuManager {
         menu.getMenu().add(0, 4, 3, "Change Shortcut Icon");
         menu.getMenu().add(0, 7, 4, "Rename Shortcut");
         menu.getMenu().add(0, 8, 5, "Reset Icon & Name");
-        if (!app.isBuiltin) {
+        if (app.isResolvedExternal()) {
             menu.getMenu().add(0, 5, 6, "Application Info");
             menu.getMenu().add(0, 6, 7, "Uninstall");
         }
@@ -340,10 +340,10 @@ public class StartMenuManager {
                     callback.onChangeIconRequest(app);
                     break;
                 case 5:
-                    appManager.openAppInfo(app.packageName);
+                    if (app.isResolvedExternal()) appManager.openAppInfo(app.packageName);
                     break;
                 case 6:
-                    appManager.uninstallApp(app.packageName);
+                    if (app.isResolvedExternal()) appManager.uninstallApp(app.packageName);
                     break;
                 case 7:
                     promptRenameApp(app);
@@ -457,7 +457,10 @@ public class StartMenuManager {
             if (config.isStartShowRecommended()) {
                 for (AppEntry app : appManager.getRecommendedApps()) {
                     if (rows.size() >= 8) break;
-                    rows.add(new RecommendedRow(app.label, app.isBuiltin ? "Built-in app" : "Frequently used", app, null));
+                    String sub = app.isBuiltin
+                            ? "ArtDroid system app"
+                            : (app.isExternalPreset ? "Android default app" : "Frequently used");
+                    rows.add(new RecommendedRow(app.label, sub, app, null));
                 }
             }
             notifyDataSetChanged();

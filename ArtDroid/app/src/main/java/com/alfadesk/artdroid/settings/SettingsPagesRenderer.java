@@ -1330,7 +1330,7 @@ public class SettingsPagesRenderer {
         actions.add("Rename Shortcut");
         actions.add("Change Custom Icon");
         actions.add("Reset Custom Name & Icon");
-        if (!app.isBuiltin) {
+        if (app.isResolvedExternal()) {
             actions.add("Open Application Info");
             actions.add("Uninstall App");
         }
@@ -1343,9 +1343,15 @@ public class SettingsPagesRenderer {
                     } else if (which == 1) {
                         int ws = config.getActiveWorkspace();
                         List<DesktopItem> items = config.loadDesktopItems();
-                        items.add(app.isBuiltin
-                                ? DesktopItem.createBuiltin(app.label, app.builtinKey, 0, 0, ws)
-                                : DesktopItem.createApp(app.label, app.packageName, app.activityName, 0, 0, ws));
+                        DesktopItem item;
+                        if (app.isBuiltin) {
+                            item = DesktopItem.createBuiltin(app.label, app.builtinKey, 0, 0, ws);
+                        } else if (app.isExternalPreset) {
+                            item = DesktopItem.createPreset(app.label, app.presetKey, 0, 0, ws);
+                        } else {
+                            item = DesktopItem.createApp(app.label, app.packageName, app.activityName, 0, 0, ws);
+                        }
+                        items.add(item);
                         config.saveDesktopItems(items);
                         toast("Added " + app.label + " to Desktop");
                     } else if (which == 2) {
@@ -1370,9 +1376,9 @@ public class SettingsPagesRenderer {
                         if (app.originalLabel != null && !app.originalLabel.isEmpty()) app.label = app.originalLabel;
                         toast("Shortcut restored to default");
                         host.rerenderCurrentPage();
-                    } else if (!app.isBuiltin && which == 5) {
+                    } else if (app.isResolvedExternal() && which == 5) {
                         appManager.openAppInfo(app.packageName);
-                    } else if (!app.isBuiltin && which == 6) {
+                    } else if (app.isResolvedExternal() && which == 6) {
                         appManager.uninstallApp(app.packageName);
                     }
                 })
